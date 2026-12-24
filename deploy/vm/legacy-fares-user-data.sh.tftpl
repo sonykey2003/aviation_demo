@@ -1,0 +1,117 @@
+#!/bin/bash
+set -euxo pipefail
+
+useradd -m -s /bin/bash legacyfares || true
+mkdir -p /opt/straits/legacy-fares /etc/straits /opt/straits/bin
+chown -R legacyfares:legacyfares /opt/straits /etc/straits
+
+cat >/usr/local/bin/deploy-legacy-fares.sh <<'SCRIPT'
+#!/bin/bash
+set -euo pipefail
+
+REGION="${region}"
+BUCKET="${artifacts_bucket}"
+K3S_IP="${k3s_private_ip}"
+AWS_BIN=/usr/bin/aws
+
+TMP_DIR=/opt/straits/bin
+mkdir -p "$TMP_DIR"
+$AWS_BIN s3 cp "s3://$BUCKET/legacy-fares/legacy-fares-linux-arm64.tar.gz" "$TMP_DIR/legacy-fares-linux-arm64.tar.gz" --region "$REGION"
+mkdir -p /opt/straits/legacy-fares
+tar -xzf "$TMP_DIR/legacy-fares-linux-arm64.tar.gz" -C /opt/straits/legacy-fares
+chown -R legacyfares:legacyfares /opt/straits/legacy-fares
+
+FARES_DB_PASSWORD="$($AWS_BIN ssm get-parameter --name /straits-air/fares-db-password --with-decryption --region "$REGION" --query Parameter.Value --output text)"
+INTERNAL_ADMIN_TOKEN="$($AWS_BIN ssm get-parameter --name /straits-air/internal-admin-token --with-decryption --region "$REGION" --query Parameter.Value --output text)"
+
+cat >/etc/straits/legacy-fares.env <<EOF
+PORT=8085
+MYSQL_HOST=$K3S_IP
+MYSQL_PORT=30306
+MYSQL_DATABASE=fares
+MYSQL_USER=fares
+MYSQL_PASSWORD=$FARES_DB_PASSWORD
+CHAOS_CONTROL_URL=http://$K3S_IP:30090
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+DEPLOYMENT_ENVIRONMENT=non-prod
+OTEL_RESOURCE_ATTRIBUTES_EXTRA=host.type=vm
+INTERNAL_ADMIN_TOKEN=$INTERNAL_ADMIN_TOKEN
+EOF
+chmod 600 /etc/straits/legacy-fares.env
+chown legacyfares:legacyfares /etc/straits/legacy-fares.env
+
+systemctl daemon-reload
+systemctl enable legacy-fares
+systemctl restart legacy-fares
+SCRIPT
+chmod +x /usr/local/bin/deploy-legacy-fares.sh
+
+cat >/usr/local/bin/install-otelcol.sh <<'SCRIPT'
+#!/bin/bash
+set -euo pipefail
+REGION="${region}"
+BUCKET="${artifacts_bucket}"
+K3S_IP="${k3s_private_ip}"
+AWS_BIN=/usr/bin/aws
+
+mkdir -p /opt/straits/bin
+if $AWS_BIN s3 ls "s3://$BUCKET/otel/otelcol-contrib_0.167.0_linux_arm64.rpm" --region "$REGION" >/dev/null 2>&1; then
+  $AWS_BIN s3 cp "s3://$BUCKET/otel/otelcol-contrib_0.167.0_linux_arm64.rpm" /opt/straits/bin/otelcol-contrib_0.167.0_linux_arm64.rpm --region "$REGION"
+else
+  curl -fsSL -o /opt/straits/bin/otelcol-contrib_0.167.0_linux_arm64.rpm https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.167.0/otelcol-contrib_0.167.0_linux_arm64.rpm
+fi
+
+rpm -Uvh /opt/straits/bin/otelcol-contrib_0.167.0_linux_arm64.rpm || true
+mkdir -p /etc/otelcol-contrib /etc/straits
+cp /opt/straits/otel/agent-vm.yaml /etc/otelcol-contrib/config.yaml
+cat >/etc/straits/otelcol.env <<EOF
+K3S_OTLP_ENDPOINT=http://$K3S_IP:30318
+EOF
+systemctl daemon-reload
+systemctl enable --now otelcol-contrib
+SCRIPT
+chmod +x /usr/local/bin/install-otelcol.sh
+
+cat >/etc/systemd/system/legacy-fares.service <<'UNIT'
+[Unit]
+Description=Straits Air legacy-fares service
+After=network.target
+
+[Service]
+Type=simple
+User=legacyfares
+WorkingDirectory=/opt/straits/legacy-fares
+EnvironmentFile=/etc/straits/legacy-fares.env
+ExecStart=/opt/straits/legacy-fares/LegacyFares
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+cat >/etc/systemd/system/otelcol-contrib.service <<'UNIT'
+[Unit]
+Description=OpenTelemetry Collector Contrib
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/straits/otelcol.env
+ExecStart=/usr/bin/otelcol-contrib --config /etc/otelcol-contrib/config.yaml
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+mkdir -p /opt/straits/otel
+cat >/opt/straits/otel/agent-vm.yaml <<'YAML'
+${agent_vm_config}
+YAML
+
+systemctl daemon-reload
+/usr/local/bin/install-otelcol.sh || true
+/usr/local/bin/deploy-legacy-fares.sh || true

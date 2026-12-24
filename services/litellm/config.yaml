@@ -1,0 +1,20 @@
+model_list:
+  - model_name: straits-mock
+    litellm_params:
+      model: openai/straits-mock-1
+      api_base: os.environ/MOCK_LLM_API_BASE
+      api_key: "mock-key-not-secret"
+  - model_name: straits-bedrock
+    litellm_params:
+      model: bedrock/apac.amazon.nova-lite-v1:0
+      aws_region_name: os.environ/AWS_REGION_NAME
+  - model_name: straits-bedrock-haiku
+    litellm_params:
+      model: bedrock/apac.anthropic.claude-3-haiku-20240307-v1:0
+      aws_region_name: os.environ/AWS_REGION_NAME
+litellm_settings:
+  callbacks: ["otel"]
+  request_timeout: 60
+  drop_params: true
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

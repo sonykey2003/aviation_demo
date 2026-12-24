@@ -1,0 +1,333 @@
+.hero {
+  min-height: 540px;
+  color: #fff;
+  background: linear-gradient(135deg, #0b1f4b 0%, #1b3a7a 55%, #c9a227 140%);
+  padding: 64px 0 120px;
+}
+
+.heroInner {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: var(--space-24);
+  align-items: end;
+}
+
+.heroCopy h1 {
+  margin: 0;
+  font-size: var(--size-48);
+  font-family: var(--font-display);
+  line-height: 1.15;
+  color: #fff;
+}
+
+.heroKicker {
+  margin: 0 0 var(--space-8);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: var(--size-12);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.promoBox {
+  margin-top: var(--space-16);
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: var(--radius-12);
+  padding: var(--space-12);
+  max-width: 520px;
+}
+
+.promoText {
+  margin: 0;
+}
+
+.promoDots {
+  margin-top: var(--space-8);
+  display: flex;
+  gap: var(--space-8);
+}
+
+.dot,
+.dotActive {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 0;
+}
+
+.dot {
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.dotActive {
+  background: var(--color-accent-bright);
+}
+
+.skylineArt {
+  width: 100%;
+  max-width: 640px;
+}
+
+.sectionSpacing {
+  margin-top: 56px;
+}
+
+.sectionHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+}
+
+.dealGrid {
+  margin-top: var(--space-16);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-16);
+}
+
+.dealCard {
+  display: grid;
+  gap: var(--space-8);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-12);
+  padding: var(--space-12);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  color: inherit;
+}
+
+.dealCard p {
+  margin: 0;
+}
+
+.dealCard small {
+  color: var(--color-text-muted);
+}
+
+.destinationArt {
+  width: 100%;
+  height: 190px;
+  object-fit: cover;
+  border-radius: var(--radius-8);
+}
+
+.dealSkeletons {
+  margin-top: var(--space-16);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-16);
+}
+
+.skeletonCard {
+  height: 220px;
+  border-radius: var(--radius-12);
+  background: linear-gradient(90deg, #eef2f8, #f8fafc, #eef2f8);
+  animation: pulse 1.5s ease infinite;
+}
+
+@keyframes pulse {
+  0% {
+    opacity: 0.6;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.6;
+  }
+}
+
+.regionChips {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.chip,
+.chipActive {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  padding: 6px 12px;
+}
+
+.chipActive {
+  border-color: var(--color-accent);
+  background: rgba(201, 162, 39, 0.12);
+}
+
+.tileGrid {
+  margin-top: var(--space-16);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-16);
+}
+
+.tile {
+  display: grid;
+  gap: var(--space-8);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-12);
+  padding: var(--space-12);
+  color: inherit;
+}
+
+.tile small {
+  color: var(--color-text-muted);
+}
+
+.milesBand {
+  margin-top: var(--space-48);
+  padding: var(--space-32) 0;
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.milesInner {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-24);
+  align-items: center;
+}
+
+.milesActions {
+  display: flex;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+
+.milesBand :global(.btn-secondary) {
+  border-color: rgba(255, 255, 255, 0.72);
+  color: #fff;
+}
+
+.milesBand :global(.btn-secondary:hover) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.tierChips {
+  display: flex;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+
+.cabinGrid {
+  margin-top: var(--space-16);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-12);
+}
+
+.cabinCard {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-12);
+  padding: var(--space-12);
+  display: grid;
+  gap: var(--space-8);
+  background: var(--color-surface);
+}
+
+.cabinCard p {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.advisoryStrip {
+  margin-top: var(--space-48);
+  background: var(--color-surface-muted);
+  padding: var(--space-12) 0;
+}
+
+.advisoryLink {
+  color: var(--color-primary);
+  display: inline-flex;
+  gap: var(--space-8);
+  align-items: center;
+  font-weight: 500;
+}
+
+.appBand {
+  margin-top: var(--space-48);
+  padding: var(--space-24) 0;
+  background: linear-gradient(180deg, #f7f5f0 0%, #efece6 100%);
+}
+
+.appBandInner {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-24);
+  align-items: center;
+}
+
+.storeButtons {
+  display: flex;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+
+.storeButton {
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-8);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  padding: 10px 12px;
+  display: inline-flex;
+  gap: var(--space-8);
+  align-items: center;
+}
+
+.phoneMock {
+  width: 150px;
+  height: auto;
+}
+
+@media (max-width: 1200px) {
+  .dealGrid,
+  .dealSkeletons,
+  .tileGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1024px) {
+  .dealGrid,
+  .dealSkeletons,
+  .tileGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cabinGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .heroInner,
+  .appBandInner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero {
+    min-height: 500px;
+    padding-bottom: 100px;
+  }
+
+  .milesInner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .heroCopy h1 {
+    font-size: var(--size-36);
+  }
+
+  .dealGrid,
+  .dealSkeletons,
+  .tileGrid,
+  .cabinGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

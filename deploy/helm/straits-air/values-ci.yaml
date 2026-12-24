@@ -1,0 +1,41 @@
+global:
+  createNamespaces: true
+  imageRegistry: straits-air
+  imageTag: dev
+  imagePullSecret: ""
+  deploymentEnvironment: non-prod
+  awsMode: local
+
+legacyFares:
+  vmIp: 10.60.10.10
+
+aws:
+  snsTopicArn: arn:aws:sns:ap-southeast-1:111111111111:straits-air-checkin-events
+  boardingPassTable: straits-air-boarding-passes
+  kioskSessionsTable: straits-air-kiosk-sessions
+  lambdaName: straits-air-boarding-pass
+
+llm:
+  model: straits-mock
+  provider: openai
+
+observability:
+  aiTraceSamplingPercentage: 5
+
+secrets:
+  mssqlSaPassword: Change-me-Str0ng!
+  mysqlRootPassword: change-me-root
+  loyaltyDbPassword: change-me-loyalty
+  faresDbPassword: change-me-fares
+  authTokenSecret: change-me-at-least-32-characters-long
+  internalAdminToken: change-me-admin-token
+  chaosPin: "246810"
+  demoMemberPassword: Straits2026!
+  litellmMasterKey: sk-change-me-local
+  splunkAccessToken: change-me
+  splunkRealm: us1
+  splunkHecUrl: https://example.invalid:8088/services/collector
+  splunkHecToken: change-me
+  agentObsApiKey: change-me
+  agentObsOtlpTracesEndpoint: https://example.invalid/v1/traces
+  splunkRumToken: change-me

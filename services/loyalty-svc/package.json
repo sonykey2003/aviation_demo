@@ -1,0 +1,36 @@
+{
+  "name": "loyalty-svc",
+  "version": "2.3.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node --require ./dist/telemetry.js dist/main.js",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@nestjs/common": "11.2.15",
+    "@nestjs/core": "11.2.15",
+    "@nestjs/platform-express": "11.2.15",
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/auto-instrumentations-node": "0.85.0",
+    "@opentelemetry/sdk-node": "0.303.0",
+    "jsonwebtoken": "9.0.3",
+    "mysql2": "3.27.0",
+    "pino": "10.4.0",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "11.2.15",
+    "@types/jest": "30.0.0",
+    "@types/express": "5.0.5",
+    "@types/jsonwebtoken": "9.0.10",
+    "@types/node": "^26.0.0",
+    "@types/supertest": "7.2.1",
+    "jest": "30.5.2",
+    "supertest": "7.3.2",
+    "ts-jest": "29.4.15",
+    "typescript": "~6.0.3"
+  }
+}

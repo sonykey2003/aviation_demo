@@ -1,0 +1,52 @@
+#!/bin/bash
+set -euxo pipefail
+
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=${k3s_version} sh -s - --tls-san ${tls_san} --write-kubeconfig-mode 0640
+
+curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+
+for ns in ${namespace_list}; do
+  /usr/local/bin/k3s kubectl create namespace "$ns" || true
+done
+
+cat >/usr/local/bin/straits-ecr-refresh.sh <<'SCRIPT'
+#!/bin/bash
+set -euo pipefail
+REGISTRY="${ecr_registry}"
+for ns in web core ai data observability; do
+  /usr/local/bin/k3s kubectl create secret docker-registry ecr-pull \
+    --docker-server="$REGISTRY" \
+    --docker-username=AWS \
+    --docker-password="$(aws ecr get-login-password --region ${region})" \
+    -n "$ns" \
+    --dry-run=client -o yaml | /usr/local/bin/k3s kubectl apply -f -
+done
+SCRIPT
+chmod +x /usr/local/bin/straits-ecr-refresh.sh
+
+/usr/local/bin/straits-ecr-refresh.sh
+
+cat >/etc/systemd/system/straits-ecr-refresh.service <<'UNIT'
+[Unit]
+Description=Refresh ECR pull secrets for Straits Air namespaces
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/straits-ecr-refresh.sh
+UNIT
+
+cat >/etc/systemd/system/straits-ecr-refresh.timer <<'UNIT'
+[Unit]
+Description=Run Straits ECR refresh every 6 hours
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=6h
+Unit=straits-ecr-refresh.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now straits-ecr-refresh.timer

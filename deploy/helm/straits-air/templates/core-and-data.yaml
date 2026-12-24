@@ -1,0 +1,555 @@
+{{- $registry := .Values.global.imageRegistry -}}
+{{- $tag := .Values.global.imageTag -}}
+{{- $deployEnv := .Values.global.deploymentEnvironment -}}
+
+{{- define "svcPod" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .name }}
+  namespace: {{ .namespace }}
+  labels:
+    {{- include "straits-air.podLabels" (dict "name" .name "component" .component "version" .version) | nindent 4 }}
+spec:
+  replicas: {{ .replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .name }}
+  template:
+    metadata:
+      labels:
+        {{- include "straits-air.podLabels" (dict "name" .name "component" .component "version" .version) | nindent 8 }}
+    spec:
+      {{- if .pullSecret }}
+      imagePullSecrets:
+        - name: {{ .pullSecret }}
+      {{- end }}
+      containers:
+        - name: {{ .name }}
+          image: {{ .image }}
+          ports:
+            - containerPort: {{ .port }}
+          env:
+{{ toYaml .env | indent 12 }}
+          readinessProbe:
+            httpGet:
+              path: {{ default "/healthz" .probePath }}
+              port: {{ .port }}
+            {{- if .initialDelaySeconds }}
+            initialDelaySeconds: {{ .initialDelaySeconds }}
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: {{ default "/healthz" .probePath }}
+              port: {{ .port }}
+            {{- if .initialDelaySeconds }}
+            initialDelaySeconds: {{ .initialDelaySeconds }}
+            {{- end }}
+          resources:
+{{ toYaml .resources | indent 12 }}
+{{- end -}}
+
+---
+{{ include "svcPod" (dict
+  "name" "booking-svc"
+  "namespace" "core"
+  "replicas" (index .Values.services "booking-svc").replicas
+  "component" "api"
+  "version" (index .Values.services "booking-svc").version
+  "pullSecret" .Values.global.imagePullSecret
+  "image" (include "straits-air.image" (dict "registry" $registry "name" "booking-svc" "tag" $tag))
+  "port" 8081
+  "initialDelaySeconds" 60
+  "resources" (index .Values.services "booking-svc").resources
+  "env" (list
+    (dict "name" "PORT" "value" "8081")
+    (dict "name" "DEPLOYMENT_ENVIRONMENT" "value" $deployEnv)
+    (dict "name" "HOST_IP" "valueFrom" (dict "fieldRef" (dict "fieldPath" "status.hostIP")))
+    (dict "name" "OTEL_EXPORTER_OTLP_ENDPOINT" "value" "http://$(HOST_IP):4318")
+    (dict "name" "OTEL_EXPORTER_OTLP_PROTOCOL" "value" "http/protobuf")
+    (dict "name" "OTEL_TRACES_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_METRICS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_LOGS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_PROPAGATORS" "value" "tracecontext,baggage")
+    (dict "name" "OTEL_TRACES_SAMPLER" "value" "parentbased_always_on")
+    (dict "name" "OTEL_METRIC_EXPORT_INTERVAL" "value" "15000")
+    (dict "name" "MSSQL_HOST" "value" "mssql.data.svc.cluster.local")
+    (dict "name" "MSSQL_PORT" "value" "1433")
+    (dict "name" "MSSQL_DATABASE" "value" "straits_booking")
+    (dict "name" "MSSQL_USER" "value" "sa")
+    (dict "name" "MSSQL_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" "straits-air-secrets" "key" "MSSQL_SA_PASSWORD")))
+    (dict "name" "LEGACY_FARES_URL" "value" "http://legacy-fares.core.svc.cluster.local:8085")
+    (dict "name" "LOYALTY_SVC_URL" "value" "http://loyalty-svc.core.svc.cluster.local:8082")
+    (dict "name" "CHAOS_CONTROL_URL" "value" "http://chaos-control.core.svc.cluster.local:8090")
+    (dict "name" "INTERNAL_ADMIN_TOKEN" "valueFrom" (dict "secretKeyRef" (dict "name" "straits-air-secrets" "key" "INTERNAL_ADMIN_TOKEN")))
+    (dict "name" "BASELINE_VERSION" "value" "1.4.2")
+    (dict "name" "CHAOS_RESTART_ON_VERSION_CHANGE" "value" "false")
+  )) }}
+---
+{{ include "svcPod" (dict
+  "name" "loyalty-svc"
+  "namespace" "core"
+  "replicas" (index .Values.services "loyalty-svc").replicas
+  "component" "api"
+  "version" (index .Values.services "loyalty-svc").version
+  "pullSecret" .Values.global.imagePullSecret
+  "image" (include "straits-air.image" (dict "registry" $registry "name" "loyalty-svc" "tag" $tag))
+  "port" 8082
+  "resources" (index .Values.services "loyalty-svc").resources
+  "env" (list
+    (dict "name" "PORT" "value" "8082")
+    (dict "name" "DEPLOYMENT_ENVIRONMENT" "value" $deployEnv)
+    (dict "name" "HOST_IP" "valueFrom" (dict "fieldRef" (dict "fieldPath" "status.hostIP")))
+    (dict "name" "OTEL_EXPORTER_OTLP_ENDPOINT" "value" "http://$(HOST_IP):4318")
+    (dict "name" "OTEL_EXPORTER_OTLP_PROTOCOL" "value" "http/protobuf")
+    (dict "name" "OTEL_TRACES_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_METRICS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_LOGS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_PROPAGATORS" "value" "tracecontext,baggage")
+    (dict "name" "OTEL_TRACES_SAMPLER" "value" "parentbased_always_on")
+    (dict "name" "OTEL_METRIC_EXPORT_INTERVAL" "value" "15000")
+    (dict "name" "MYSQL_HOST" "value" "mysql.data.svc.cluster.local")
+    (dict "name" "MYSQL_PORT" "value" "3306")
+    (dict "name" "MYSQL_DATABASE" "value" "straits_loyalty")
+    (dict "name" "MYSQL_USER" "value" "loyalty")
+    (dict "name" "MYSQL_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" "straits-air-secrets" "key" "LOYALTY_DB_PASSWORD")))
+    (dict "name" "BOOKING_SVC_URL" "value" "http://booking-svc.core.svc.cluster.local:8081")
+    (dict "name" "CHAOS_CONTROL_URL" "value" "http://chaos-control.core.svc.cluster.local:8090")
+    (dict "name" "AUTH_TOKEN_SECRET" "valueFrom" (dict "secretKeyRef" (dict "name" "straits-air-secrets" "key" "AUTH_TOKEN_SECRET")))
+    (dict "name" "INTERNAL_ADMIN_TOKEN" "valueFrom" (dict "secretKeyRef" (dict "name" "straits-air-secrets" "key" "INTERNAL_ADMIN_TOKEN")))
+  )) }}
+---
+{{ include "svcPod" (dict
+  "name" "checkin-svc"
+  "namespace" "core"
+  "replicas" (index .Values.services "checkin-svc").replicas
+  "component" "api"
+  "version" (index .Values.services "checkin-svc").version
+  "pullSecret" .Values.global.imagePullSecret
+  "image" (include "straits-air.image" (dict "registry" $registry "name" "checkin-svc" "tag" $tag))
+  "port" 8083
+  "resources" (index .Values.services "checkin-svc").resources
+  "env" (list
+    (dict "name" "PORT" "value" "8083")
+    (dict "name" "DEPLOYMENT_ENVIRONMENT" "value" $deployEnv)
+    (dict "name" "HOST_IP" "valueFrom" (dict "fieldRef" (dict "fieldPath" "status.hostIP")))
+    (dict "name" "OTEL_EXPORTER_OTLP_ENDPOINT" "value" "http://$(HOST_IP):4318")
+    (dict "name" "OTEL_EXPORTER_OTLP_PROTOCOL" "value" "http/protobuf")
+    (dict "name" "OTEL_TRACES_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_METRICS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_LOGS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_PROPAGATORS" "value" "tracecontext,baggage")
+    (dict "name" "OTEL_TRACES_SAMPLER" "value" "parentbased_always_on")
+    (dict "name" "OTEL_METRIC_EXPORT_INTERVAL" "value" "15000")
+    (dict "name" "KAFKA_BOOTSTRAP_SERVERS" "value" "redpanda.data.svc.cluster.local:9092")
+    (dict "name" "KAFKA_TOPIC_CHECKIN_COMPLETED" "value" "checkin.completed")
+    (dict "name" "BOOKING_SVC_URL" "value" "http://booking-svc.core.svc.cluster.local:8081")
+    (dict "name" "AWS_REGION" "value" "ap-southeast-1")
+    (dict "name" "BOARDING_PASS_TABLE" "value" .Values.aws.boardingPassTable)
+    (dict "name" "KIOSK_SESSIONS_TABLE" "value" .Values.aws.kioskSessionsTable)
+    (dict "name" "CHAOS_CONTROL_URL" "value" "http://chaos-control.core.svc.cluster.local:8090")
+    (dict "name" "INTERNAL_ADMIN_TOKEN" "valueFrom" (dict "secretKeyRef" (dict "name" "straits-air-secrets" "key" "INTERNAL_ADMIN_TOKEN")))
+  )) }}
+---
+{{ include "svcPod" (dict
+  "name" "notify-worker"
+  "namespace" "core"
+  "replicas" (index .Values.services "notify-worker").replicas
+  "component" "worker"
+  "version" (index .Values.services "notify-worker").version
+  "pullSecret" .Values.global.imagePullSecret
+  "image" (include "straits-air.image" (dict "registry" $registry "name" "notify-worker" "tag" $tag))
+  "port" 8086
+  "resources" (index .Values.services "notify-worker").resources
+  "env" (list
+    (dict "name" "PORT" "value" "8086")
+    (dict "name" "DEPLOYMENT_ENVIRONMENT" "value" $deployEnv)
+    (dict "name" "HOST_IP" "valueFrom" (dict "fieldRef" (dict "fieldPath" "status.hostIP")))
+    (dict "name" "OTEL_EXPORTER_OTLP_ENDPOINT" "value" "http://$(HOST_IP):4318")
+    (dict "name" "OTEL_EXPORTER_OTLP_PROTOCOL" "value" "http/protobuf")
+    (dict "name" "OTEL_TRACES_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_METRICS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_LOGS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_PROPAGATORS" "value" "tracecontext,baggage")
+    (dict "name" "OTEL_TRACES_SAMPLER" "value" "parentbased_always_on")
+    (dict "name" "OTEL_METRIC_EXPORT_INTERVAL" "value" "15000")
+    (dict "name" "KAFKA_BOOTSTRAP_SERVERS" "value" "redpanda.data.svc.cluster.local:9092")
+    (dict "name" "KAFKA_TOPIC_CHECKIN_COMPLETED" "value" "checkin.completed")
+    (dict "name" "KAFKA_TOPIC_CHECKIN_DLQ" "value" "checkin.completed.dlq")
+    (dict "name" "KAFKA_CONSUMER_GROUP" "value" "notify-worker")
+    (dict "name" "SNS_TOPIC_ARN" "value" .Values.aws.snsTopicArn)
+    (dict "name" "SNS_TOPIC_NAME" "value" "straits-air-checkin-events")
+    (dict "name" "AWS_REGION" "value" "ap-southeast-1")
+    (dict "name" "CHAOS_CONTROL_URL" "value" "http://chaos-control.core.svc.cluster.local:8090")
+    (dict "name" "INTERNAL_ADMIN_TOKEN" "valueFrom" (dict "secretKeyRef" (dict "name" "straits-air-secrets" "key" "INTERNAL_ADMIN_TOKEN")))
+  )) }}
+---
+{{ include "svcPod" (dict
+  "name" "assistant-svc"
+  "namespace" "ai"
+  "replicas" (index .Values.services "assistant-svc").replicas
+  "component" "ai"
+  "version" (index .Values.services "assistant-svc").version
+  "pullSecret" .Values.global.imagePullSecret
+  "image" (include "straits-air.image" (dict "registry" $registry "name" "assistant-svc" "tag" $tag))
+  "port" 8084
+  "resources" (index .Values.services "assistant-svc").resources
+  "env" (list
+    (dict "name" "PORT" "value" "8084")
+    (dict "name" "DEPLOYMENT_ENVIRONMENT" "value" $deployEnv)
+    (dict "name" "HOST_IP" "valueFrom" (dict "fieldRef" (dict "fieldPath" "status.hostIP")))
+    (dict "name" "OTEL_EXPORTER_OTLP_ENDPOINT" "value" "http://$(HOST_IP):4318")
+    (dict "name" "OTEL_EXPORTER_OTLP_PROTOCOL" "value" "http/protobuf")
+    (dict "name" "OTEL_TRACES_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_METRICS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_LOGS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_PROPAGATORS" "value" "tracecontext,baggage")
+    (dict "name" "OTEL_TRACES_SAMPLER" "value" "parentbased_always_on")
+    (dict "name" "OTEL_METRIC_EXPORT_INTERVAL" "value" "15000")
+    (dict "name" "BOOKING_SVC_URL" "value" "http://booking-svc.core.svc.cluster.local:8081")
+    (dict "name" "LOYALTY_SVC_URL" "value" "http://loyalty-svc.core.svc.cluster.local:8082")
+    (dict "name" "LLM_BASE_URL" "value" "http://litellm.ai.svc.cluster.local:4000/v1")
+    (dict "name" "LLM_API_KEY" "valueFrom" (dict "secretKeyRef" (dict "name" "straits-air-secrets" "key" "LITELLM_MASTER_KEY")))
+    (dict "name" "LLM_MODEL" "value" .Values.llm.model)
+    (dict "name" "LLM_PROVIDER" "value" .Values.llm.provider)
+    (dict "name" "CHAOS_CONTROL_URL" "value" "http://chaos-control.core.svc.cluster.local:8090")
+    (dict "name" "INTERNAL_ADMIN_TOKEN" "valueFrom" (dict "secretKeyRef" (dict "name" "straits-air-secrets" "key" "INTERNAL_ADMIN_TOKEN")))
+  )) }}
+---
+{{ include "svcPod" (dict
+  "name" "litellm"
+  "namespace" "ai"
+  "replicas" .Values.services.litellm.replicas
+  "component" "ai"
+  "version" .Values.services.litellm.version
+  "pullSecret" .Values.global.imagePullSecret
+  "probePath" "/health/liveliness"
+  "image" (include "straits-air.image" (dict "registry" $registry "name" "litellm" "tag" $tag))
+  "port" 4000
+  "resources" .Values.services.litellm.resources
+  "env" (list
+    (dict "name" "LITELLM_MASTER_KEY" "valueFrom" (dict "secretKeyRef" (dict "name" "straits-air-secrets" "key" "LITELLM_MASTER_KEY")))
+    (dict "name" "MOCK_LLM_API_BASE" "value" "http://mock-llm.ai.svc.cluster.local:8087/v1")
+    (dict "name" "AWS_REGION_NAME" "value" "ap-southeast-1")
+    (dict "name" "DEPLOYMENT_ENVIRONMENT" "value" $deployEnv)
+    (dict "name" "HOST_IP" "valueFrom" (dict "fieldRef" (dict "fieldPath" "status.hostIP")))
+    (dict "name" "OTEL_EXPORTER" "value" "otlp_http")
+    (dict "name" "OTEL_EXPORTER_OTLP_ENDPOINT" "value" "http://$(HOST_IP):4318")
+    (dict "name" "OTEL_EXPORTER_OTLP_PROTOCOL" "value" "http/protobuf")
+    (dict "name" "OTEL_TRACES_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_METRICS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_LOGS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_PROPAGATORS" "value" "tracecontext,baggage")
+    (dict "name" "OTEL_TRACES_SAMPLER" "value" "parentbased_always_on")
+    (dict "name" "OTEL_METRIC_EXPORT_INTERVAL" "value" "15000")
+    (dict "name" "OTEL_ENDPOINT" "value" "http://$(HOST_IP):4318/v1/traces")
+    (dict "name" "OTEL_RESOURCE_ATTRIBUTES" "value" (printf "service.version=1.108.35-lts,deployment.environment=%s,team=ai-platform,business.unit=technology,service.namespace=straits-air" $deployEnv))
+  )) }}
+---
+{{ include "svcPod" (dict
+  "name" "mock-llm"
+  "namespace" "ai"
+  "replicas" (index .Values.services "mock-llm").replicas
+  "component" "ai"
+  "version" (index .Values.services "mock-llm").version
+  "pullSecret" .Values.global.imagePullSecret
+  "image" (include "straits-air.image" (dict "registry" $registry "name" "mock-llm" "tag" $tag))
+  "port" 8087
+  "resources" (index .Values.services "mock-llm").resources
+  "env" (list
+    (dict "name" "PORT" "value" "8087")
+    (dict "name" "DEPLOYMENT_ENVIRONMENT" "value" $deployEnv)
+    (dict "name" "HOST_IP" "valueFrom" (dict "fieldRef" (dict "fieldPath" "status.hostIP")))
+    (dict "name" "OTEL_EXPORTER_OTLP_ENDPOINT" "value" "http://$(HOST_IP):4318")
+    (dict "name" "OTEL_EXPORTER_OTLP_PROTOCOL" "value" "http/protobuf")
+    (dict "name" "OTEL_TRACES_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_METRICS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_LOGS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_PROPAGATORS" "value" "tracecontext,baggage")
+    (dict "name" "OTEL_TRACES_SAMPLER" "value" "parentbased_always_on")
+    (dict "name" "OTEL_METRIC_EXPORT_INTERVAL" "value" "15000")
+    (dict "name" "CHAOS_CONTROL_URL" "value" "http://chaos-control.core.svc.cluster.local:8090")
+    (dict "name" "INTERNAL_ADMIN_TOKEN" "valueFrom" (dict "secretKeyRef" (dict "name" "straits-air-secrets" "key" "INTERNAL_ADMIN_TOKEN")))
+  )) }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql
+  namespace: data
+  labels:
+    {{- include "straits-air.podLabels" (dict "name" "mysql" "component" "database" "version" "8.4.13") | nindent 4 }}
+spec:
+  serviceName: mysql
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mysql
+  template:
+    metadata:
+      labels:
+        {{- include "straits-air.podLabels" (dict "name" "mysql" "component" "database" "version" "8.4.13") | nindent 8 }}
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.4.13
+          ports:
+            - containerPort: 3306
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: straits-air-secrets
+                  key: MYSQL_ROOT_PASSWORD
+            - name: LOYALTY_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: straits-air-secrets
+                  key: LOYALTY_DB_PASSWORD
+            - name: FARES_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: straits-air-secrets
+                  key: FARES_DB_PASSWORD
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+          resources:
+{{ toYaml .Values.datastores.mysql.resources | indent 12 }}
+      volumes:
+        - name: init
+          configMap:
+            name: mysql-init
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.datastores.mysql.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: data
+spec:
+  selector:
+    app.kubernetes.io/name: mysql
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: 3306
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-nodeport
+  namespace: data
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: mysql
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: 3306
+      nodePort: 30306
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mssql
+  namespace: data
+  labels:
+    {{- include "straits-air.podLabels" (dict "name" "mssql" "component" "database" "version" "2022-latest") | nindent 4 }}
+spec:
+  serviceName: mssql
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mssql
+  template:
+    metadata:
+      labels:
+        {{- include "straits-air.podLabels" (dict "name" "mssql" "component" "database" "version" "2022-latest") | nindent 8 }}
+    spec:
+      containers:
+        - name: mssql
+          image: mcr.microsoft.com/mssql/server:2022-latest
+          env:
+            - name: ACCEPT_EULA
+              value: "Y"
+            - name: MSSQL_PID
+              value: Developer
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: straits-air-secrets
+                  key: MSSQL_SA_PASSWORD
+          ports:
+            - containerPort: 1433
+          volumeMounts:
+            - name: data
+              mountPath: /var/opt/mssql
+          resources:
+{{ toYaml .Values.datastores.mssql.resources | indent 12 }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.datastores.mssql.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mssql
+  namespace: data
+spec:
+  selector:
+    app.kubernetes.io/name: mssql
+  ports:
+    - name: mssql
+      port: 1433
+      targetPort: 1433
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redpanda
+  namespace: data
+  labels:
+    {{- include "straits-air.podLabels" (dict "name" "redpanda" "component" "messaging" "version" "v26.3.2") | nindent 4 }}
+spec:
+  serviceName: redpanda
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redpanda
+  template:
+    metadata:
+      labels:
+        {{- include "straits-air.podLabels" (dict "name" "redpanda" "component" "messaging" "version" "v26.3.2") | nindent 8 }}
+    spec:
+      containers:
+        - name: redpanda
+          image: redpandadata/redpanda:v26.3.2
+          args:
+            - redpanda
+            - start
+            - --mode
+            - dev-container
+            - --smp
+            - "1"
+            - --memory
+            - 1G
+            - --overprovisioned
+            - --kafka-addr
+            - internal://0.0.0.0:9092
+            - --advertise-kafka-addr
+            - internal://redpanda.data.svc.cluster.local:9092
+            - --rpc-addr
+            - 0.0.0.0:33145
+            - --advertise-rpc-addr
+            - redpanda.data.svc.cluster.local:33145
+          ports:
+            - containerPort: 9092
+            - containerPort: 9644
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/redpanda/data
+          resources:
+{{ toYaml .Values.datastores.redpanda.resources | indent 12 }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.datastores.redpanda.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redpanda
+  namespace: data
+spec:
+  selector:
+    app.kubernetes.io/name: redpanda
+  ports:
+    - name: kafka
+      port: 9092
+      targetPort: 9092
+    - name: admin
+      port: 9644
+      targetPort: 9644
+---
+{{- if not .Values.legacyFares.vmIp }}
+{{ include "svcPod" (dict
+  "name" "legacy-fares"
+  "namespace" "core"
+  "replicas" 1
+  "component" "api"
+  "version" "3.1.7"
+  "pullSecret" .Values.global.imagePullSecret
+  "image" (include "straits-air.image" (dict "registry" $registry "name" "legacy-fares" "tag" $tag))
+  "port" 8085
+  "resources" (dict "requests" (dict "cpu" "100m" "memory" "128Mi") "limits" (dict "cpu" "500m" "memory" "256Mi"))
+  "env" (list
+    (dict "name" "PORT" "value" "8085")
+    (dict "name" "DEPLOYMENT_ENVIRONMENT" "value" $deployEnv)
+    (dict "name" "HOST_IP" "valueFrom" (dict "fieldRef" (dict "fieldPath" "status.hostIP")))
+    (dict "name" "OTEL_EXPORTER_OTLP_ENDPOINT" "value" "http://$(HOST_IP):4318")
+    (dict "name" "OTEL_EXPORTER_OTLP_PROTOCOL" "value" "http/protobuf")
+    (dict "name" "OTEL_TRACES_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_METRICS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_LOGS_EXPORTER" "value" "otlp")
+    (dict "name" "OTEL_PROPAGATORS" "value" "tracecontext,baggage")
+    (dict "name" "OTEL_TRACES_SAMPLER" "value" "parentbased_always_on")
+    (dict "name" "OTEL_METRIC_EXPORT_INTERVAL" "value" "15000")
+    (dict "name" "CHAOS_CONTROL_URL" "value" "http://chaos-control.core.svc.cluster.local:8090")
+    (dict "name" "INTERNAL_ADMIN_TOKEN" "valueFrom" (dict "secretKeyRef" (dict "name" "straits-air-secrets" "key" "INTERNAL_ADMIN_TOKEN")))
+    (dict "name" "MYSQL_HOST" "value" "mysql.data.svc.cluster.local")
+    (dict "name" "MYSQL_PORT" "value" "3306")
+    (dict "name" "MYSQL_DATABASE" "value" "fares")
+    (dict "name" "MYSQL_USER" "value" "fares")
+    (dict "name" "MYSQL_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" "straits-air-secrets" "key" "FARES_DB_PASSWORD")))
+  )) }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: legacy-fares
+  namespace: core
+spec:
+  {{- if not .Values.legacyFares.vmIp }}
+  selector:
+    app.kubernetes.io/name: legacy-fares
+  {{- end }}
+  ports:
+    - name: http
+      port: 8085
+      targetPort: 8085
+---
+{{ if .Values.legacyFares.vmIp }}
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: legacy-fares
+  namespace: core
+subsets:
+  - addresses:
+      - ip: {{ .Values.legacyFares.vmIp }}
+    ports:
+      - name: http
+        protocol: TCP
+        port: 8085
+{{ end }}

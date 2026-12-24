@@ -1,0 +1,136 @@
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+  kafkametrics:
+    brokers: ["redpanda:9092"]
+    collection_interval: 30s
+    scrapers:
+      - brokers
+      - topics
+      - consumers
+  mysql:
+    endpoint: mysql:3306
+    username: root
+    password: ${env:MYSQL_ROOT_PASSWORD}
+    collection_interval: 30s
+  sqlserver:
+    server: mssql
+    port: 1433
+    username: sa
+    password: ${env:MSSQL_SA_PASSWORD}
+    collection_interval: 30s
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 768
+    spike_limit_mib: 128
+  transform/normalize:
+    error_mode: ignore
+    trace_statements:
+      - context: resource
+        statements:
+          - set(attributes["deployment.environment"], attributes["deployment.environment.name"]) where attributes["deployment.environment"] == nil and attributes["deployment.environment.name"] != nil
+          - set(attributes["deployment.environment"], ConvertCase(attributes["deployment.environment"], "lower")) where attributes["deployment.environment"] != nil
+    log_statements:
+      - context: resource
+        statements:
+          - set(attributes["deployment.environment"], attributes["deployment.environment.name"]) where attributes["deployment.environment"] == nil and attributes["deployment.environment.name"] != nil
+          - set(attributes["deployment.environment"], ConvertCase(attributes["deployment.environment"], "lower")) where attributes["deployment.environment"] != nil
+  transform/mask:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - replace_pattern(attributes["member.id"], "^SM\\d{4}(\\d{4})$$", "SM****$$1") where attributes["member.id"] != nil
+          - set(attributes["member.email"], "***@***") where attributes["member.email"] != nil
+          - set(attributes["enduser.email"], "***@***") where attributes["enduser.email"] != nil
+    log_statements:
+      - context: log
+        statements:
+          - replace_pattern(attributes["member.id"], "^SM\\d{4}(\\d{4})$$", "SM****$$1") where attributes["member.id"] != nil
+          - set(attributes["member.email"], "***@***") where attributes["member.email"] != nil
+          - set(attributes["enduser.email"], "***@***") where attributes["enduser.email"] != nil
+  redaction:
+    allow_all_keys: true
+    blocked_values:
+      - "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}"
+      - "\\b(?:\\d[ -]?){13,16}\\b"
+    summary: info
+  filter/ai-only:
+    error_mode: ignore
+    traces:
+      span:
+        - resource.attributes["service.name"] != "assistant-svc" and resource.attributes["service.name"] != "litellm"
+  tail_sampling/ai:
+    decision_wait: 5s
+    num_traces: 10000
+    expected_new_traces_per_sec: 100
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: chaos
+        type: boolean_attribute
+        boolean_attribute:
+          key: chaos.injected
+          value: true
+      - name: baseline
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: ${env:AI_TRACE_SAMPLING_PERCENTAGE}
+  batch:
+    send_batch_size: 1024
+    timeout: 5s
+
+exporters:
+  otlp_http/splunk:
+    traces_endpoint: https://ingest.${env:SPLUNK_REALM}.signalfx.com/v2/trace/otlp
+    metrics_endpoint: https://ingest.${env:SPLUNK_REALM}.signalfx.com/v2/datapoint/otlp
+    headers:
+      X-SF-Token: ${env:SPLUNK_ACCESS_TOKEN}
+  splunk_hec:
+    token: ${env:SPLUNK_HEC_TOKEN}
+    endpoint: ${env:SPLUNK_HEC_URL}
+    index: ${env:SPLUNK_HEC_INDEX}
+    source: otel
+    sourcetype: otel:logs
+    tls:
+      insecure_skip_verify: ${env:SPLUNK_HEC_INSECURE_SKIP_VERIFY}
+  otlp_http/agentobs:
+    traces_endpoint: ${env:AGENT_OBS_OTLP_TRACES_ENDPOINT}
+    headers:
+      Galileo-API-Key: ${env:AGENT_OBS_API_KEY}
+      project: ${env:AGENT_OBS_PROJECT}
+      logstream: ${env:AGENT_OBS_LOG_STREAM}
+  debug:
+    verbosity: basic
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces/apm:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/normalize, transform/mask, redaction, batch]
+      exporters: [otlp_http/splunk]
+    traces/ai:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/ai-only, transform/normalize, transform/mask, redaction, tail_sampling/ai, batch]
+      exporters: [otlp_http/agentobs]
+    metrics:
+      receivers: [otlp, kafkametrics, mysql, sqlserver]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/splunk]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/normalize, transform/mask, batch]
+      exporters: [splunk_hec]

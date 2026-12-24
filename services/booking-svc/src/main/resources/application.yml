@@ -1,0 +1,38 @@
+server:
+  port: ${PORT:8081}
+
+spring:
+  application:
+    name: booking-svc
+  datasource:
+    url: jdbc:sqlserver://${MSSQL_HOST:mssql}:${MSSQL_PORT:1433};databaseName=${MSSQL_DATABASE:straits_booking};encrypt=true;trustServerCertificate=true
+    username: ${MSSQL_USER:sa}
+    password: ${MSSQL_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 1
+      initialization-fail-timeout: 180000
+      connection-timeout: 3000
+      validation-timeout: 1000
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+      separator: GO
+      continue-on-error: false
+
+straits:
+  service-name: ${OTEL_SERVICE_NAME:booking-svc}
+  service-version: ${SERVICE_VERSION:1.4.2}
+  baseline-version: ${BASELINE_VERSION:1.4.2}
+  deployment-environment: ${DEPLOYMENT_ENVIRONMENT:non-prod}
+  internal-admin-token: ${INTERNAL_ADMIN_TOKEN:}
+  legacy-fares-url: ${LEGACY_FARES_URL:http://legacy-fares:8085}
+  loyalty-svc-url: ${LOYALTY_SVC_URL:http://loyalty-svc:8082}
+  chaos:
+    control-url: ${CHAOS_CONTROL_URL:http://chaos-control:8090}
+    poll-interval-ms: ${CHAOS_POLL_INTERVAL_MS:5000}
+    stale-after-ms: ${CHAOS_STALE_AFTER_MS:15000}
+    restart-on-version-change: ${CHAOS_RESTART_ON_VERSION_CHANGE:false}
+    bad-deploy-active: ${CHAOS_BAD_DEPLOY_ACTIVE:false}
+

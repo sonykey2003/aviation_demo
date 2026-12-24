@@ -1,0 +1,150 @@
+.form {
+  display: grid;
+  gap: var(--space-12);
+}
+
+.topRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+}
+
+.tripType {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: inline-flex;
+  gap: var(--space-12);
+}
+
+.redeemToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--size-14);
+  color: var(--color-text-muted);
+}
+
+.fieldsRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) auto minmax(0, 1.35fr) minmax(0, 0.9fr) minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  gap: var(--space-12);
+  align-items: end;
+}
+
+.fieldsRow > * {
+  min-width: 0;
+}
+
+.fieldLabel {
+  display: grid;
+  gap: var(--space-4);
+  font-size: var(--size-14);
+  color: var(--color-text-muted);
+}
+
+.dateInput,
+.selectInput {
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  padding: 8px 0;
+  background: transparent;
+}
+
+.swapButton {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  width: 36px;
+  height: 36px;
+  background: var(--color-surface);
+  color: var(--color-primary);
+}
+
+.passengerField {
+  position: relative;
+  display: grid;
+  gap: var(--space-4);
+}
+
+.fieldLegend {
+  font-size: var(--size-14);
+  color: var(--color-text-muted);
+}
+
+.passengerButton {
+  height: 40px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-8);
+  background: var(--color-surface);
+  text-align: left;
+  padding: 0 var(--space-12);
+}
+
+.passengerPopover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 280px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-8);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-12);
+  display: grid;
+  gap: var(--space-8);
+  z-index: 20;
+}
+
+.passengerRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.counter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.counter button {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  width: 28px;
+  height: 28px;
+  background: var(--color-surface);
+}
+
+.error {
+  color: var(--color-danger);
+}
+
+@media (max-width: 1199px) {
+  .fieldsRow {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .fieldsRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .fieldsRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .swapButton {
+    justify-self: start;
+  }
+
+  .passengerPopover {
+    left: 0;
+    right: auto;
+    width: min(320px, 100%);
+  }
+}

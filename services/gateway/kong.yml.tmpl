@@ -1,0 +1,165 @@
+_format_version: "3.0"
+_transform: true
+
+services:
+  - name: booking-svc
+    url: ${UPSTREAM_BOOKING_URL}
+    connect_timeout: 5000
+    read_timeout: 60000
+    write_timeout: 60000
+    routes:
+      - name: flights
+        paths:
+          - /api/airports
+          - /api/flights
+        strip_path: false
+        preserve_host: false
+      - name: bookings
+        paths:
+          - /api/bookings
+        strip_path: false
+        preserve_host: false
+  - name: legacy-fares
+    url: ${UPSTREAM_FARES_URL}
+    connect_timeout: 5000
+    read_timeout: 60000
+    write_timeout: 60000
+    routes:
+      - name: fares
+        paths:
+          - /api/fares
+        strip_path: false
+        preserve_host: false
+  - name: loyalty-svc
+    url: ${UPSTREAM_LOYALTY_URL}
+    connect_timeout: 5000
+    read_timeout: 60000
+    write_timeout: 60000
+    routes:
+      - name: loyalty
+        paths:
+          - /api/loyalty
+        strip_path: false
+        preserve_host: false
+  - name: checkin-svc
+    url: ${UPSTREAM_CHECKIN_URL}
+    connect_timeout: 5000
+    read_timeout: 60000
+    write_timeout: 60000
+    routes:
+      - name: checkin
+        paths:
+          - /api/checkin
+        strip_path: false
+        preserve_host: false
+  - name: assistant-svc
+    url: ${UPSTREAM_ASSISTANT_URL}
+    connect_timeout: 5000
+    read_timeout: 60000
+    write_timeout: 60000
+    routes:
+      - name: assistant
+        paths:
+          - /api/assistant
+        strip_path: false
+        preserve_host: false
+  - name: chaos-control
+    url: ${UPSTREAM_CHAOS_URL}
+    connect_timeout: 5000
+    read_timeout: 60000
+    write_timeout: 60000
+    routes:
+      - name: chaos
+        paths:
+          - /api/chaos
+        strip_path: false
+        preserve_host: false
+  - name: gateway-health-service
+    url: http://127.0.0.1:8100
+    routes:
+      - name: gateway-health
+        paths:
+          - /healthz
+        methods:
+          - GET
+        strip_path: false
+        preserve_host: false
+        plugins:
+          - name: pre-function
+            config:
+              access:
+                - |
+                  return require("straits.health").respond()
+      - name: not-found
+        paths:
+          - /
+        strip_path: false
+        preserve_host: false
+        plugins:
+          - name: pre-function
+            config:
+              access:
+                - |
+                  return require("straits.health").not_found()
+
+plugins:
+  - name: opentelemetry
+    config:
+      traces_endpoint: ${OTEL_TRACES_ENDPOINT}
+      sampling_rate: 1.0
+      resource_attributes:
+        service.name: gateway
+        service.version: ${SERVICE_VERSION}
+        deployment.environment: ${DEPLOYMENT_ENVIRONMENT}
+        team: platform-integration
+        business.unit: technology
+        service.namespace: straits-air
+      propagation:
+        extract:
+          - w3c
+        inject:
+          - preserve
+          - w3c
+        default_format: w3c
+  - name: cors
+    config:
+      origins:
+        - "*"
+      methods:
+        - GET
+        - POST
+        - PUT
+        - PATCH
+        - DELETE
+        - OPTIONS
+      headers:
+        - Accept
+        - Authorization
+        - Content-Type
+        - traceparent
+        - tracestate
+        - baggage
+        - X-Chaos-Pin
+        - X-Chaos-Actor
+        - X-Request-Id
+      exposed_headers:
+        - X-Trace-Id
+        - Server-Timing
+        - X-Chaos-Scenario
+        - X-Service-Name
+      credentials: false
+      max_age: 600
+  - name: post-function
+    config:
+      access:
+        - |
+          return require("straits.chaos").access()
+      header_filter:
+        - |
+          return require("straits.chaos").header_filter()
+      body_filter:
+        - |
+          return require("straits.chaos").body_filter()
+      log:
+        - |
+          return require("straits.chaos").log()

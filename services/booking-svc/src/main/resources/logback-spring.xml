@@ -1,0 +1,39 @@
+<configuration>
+  <springProperty scope="context" name="serviceVersion" source="straits.service-version" defaultValue="1.4.2"/>
+  <springProperty scope="context" name="environment" source="straits.deployment-environment" defaultValue="non-prod"/>
+  <property name="serviceName" value="${OTEL_SERVICE_NAME:-booking-svc}"/>
+
+  <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder class="net.logstash.logback.encoder.LoggingEventCompositeJsonEncoder">
+      <providers>
+        <timestamp>
+          <fieldName>timestamp</fieldName>
+          <timeZone>UTC</timeZone>
+        </timestamp>
+        <pattern>
+          <pattern>
+            {
+              "level": "%level",
+              "service": "${serviceName}",
+              "version": "${serviceVersion}",
+              "environment": "${environment}",
+              "logger": "%logger",
+              "message": "%message",
+              "trace_id": "%mdc{trace_id:-}",
+              "span_id": "%mdc{span_id:-}"
+            }
+          </pattern>
+        </pattern>
+        <mdc/>
+        <stackTrace>
+          <fieldName>error.stack</fieldName>
+        </stackTrace>
+      </providers>
+    </encoder>
+  </appender>
+
+  <root level="${LOG_LEVEL:-INFO}">
+    <appender-ref ref="STDOUT"/>
+  </root>
+</configuration>
+

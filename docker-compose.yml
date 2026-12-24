@@ -1,0 +1,725 @@
+name: straits-air
+
+services:
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
+    volumes:
+      - mssql-data:/var/opt/mssql
+    labels:
+      straits.air/service: mssql
+      straits.air/namespace: data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\""]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  mysql:
+    image: mysql:8.4.13
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      LOYALTY_DB_PASSWORD: ${LOYALTY_DB_PASSWORD}
+      FARES_DB_PASSWORD: ${FARES_DB_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./deploy/compose/mysql-init:/docker-entrypoint-initdb.d:ro
+    labels:
+      straits.air/service: mysql
+      straits.air/namespace: data
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  redpanda:
+    image: redpandadata/redpanda:v26.3.2
+    restart: unless-stopped
+    command:
+      - redpanda
+      - start
+      - --mode
+      - dev-container
+      - --smp
+      - "1"
+      - --memory
+      - 1G
+      - --overprovisioned
+      - --kafka-addr
+      - internal://0.0.0.0:9092
+      - --advertise-kafka-addr
+      - internal://redpanda:9092
+      - --rpc-addr
+      - 0.0.0.0:33145
+      - --advertise-rpc-addr
+      - redpanda:33145
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    labels:
+      straits.air/service: redpanda
+      straits.air/namespace: data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health --exit-when-healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  redpanda-init:
+    image: redpandadata/redpanda:v26.3.2
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: "no"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >
+        rpk topic create checkin.completed -p 3 -r 1 --brokers redpanda:9092 || true &&
+        rpk topic create checkin.completed.dlq -p 1 -r 1 --brokers redpanda:9092 || true
+
+  aws-local:
+    image: motoserver/moto:5.2.7
+    restart: unless-stopped
+    environment:
+      MOTO_PORT: "4566"
+    ports:
+      - "4566:4566"
+
+  aws-init:
+    image: straits-air/seed:dev
+    build:
+      context: seed
+      dockerfile: Dockerfile
+    restart: on-failure
+    command: ["init-aws"]
+    environment:
+      AWS_REGION: ap-southeast-1
+      AWS_ENDPOINT_URL: http://aws-local:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      BOARDING_PASS_TABLE: straits-air-boarding-passes
+      KIOSK_SESSIONS_TABLE: straits-air-kiosk-sessions
+      SNS_TOPIC_NAME: straits-air-checkin-events
+      BOARDING_PASS_QUEUE_NAME: straits-air-boarding-pass
+    depends_on:
+      aws-local:
+        condition: service_started
+
+  otel-gateway:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    restart: unless-stopped
+    command: ["--config=/etc/otel/${OTEL_GATEWAY_CONFIG:-gateway-compose-debug.yaml}"]
+    volumes:
+      - ./deploy/otel:/etc/otel:ro
+    environment:
+      SPLUNK_REALM: ${SPLUNK_REALM}
+      SPLUNK_ACCESS_TOKEN: ${SPLUNK_ACCESS_TOKEN}
+      SPLUNK_HEC_URL: ${SPLUNK_HEC_URL}
+      SPLUNK_HEC_TOKEN: ${SPLUNK_HEC_TOKEN}
+      SPLUNK_HEC_INDEX: ${SPLUNK_HEC_INDEX}
+      SPLUNK_HEC_INSECURE_SKIP_VERIFY: ${SPLUNK_HEC_INSECURE_SKIP_VERIFY}
+      AGENT_OBS_OTLP_TRACES_ENDPOINT: ${AGENT_OBS_OTLP_TRACES_ENDPOINT}
+      AGENT_OBS_API_KEY: ${AGENT_OBS_API_KEY}
+      AGENT_OBS_PROJECT: ${AGENT_OBS_PROJECT}
+      AGENT_OBS_LOG_STREAM: ${AGENT_OBS_LOG_STREAM}
+      AI_TRACE_SAMPLING_PERCENTAGE: ${AI_TRACE_SAMPLING_PERCENTAGE:-5}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
+
+  otel-agent:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    restart: unless-stopped
+    command: ["--config=/etc/otel/agent-compose.yaml"]
+    volumes:
+      - ./deploy/otel:/etc/otel:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    depends_on:
+      otel-gateway:
+        condition: service_started
+
+  chaos-control:
+    image: straits-air/chaos-control:dev
+    build:
+      context: services/chaos-control
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    volumes:
+      - chaos-data:/data
+    labels:
+      straits.air/service: chaos-control
+      straits.air/namespace: core
+    environment:
+      PORT: 8090
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-non-prod}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_TRACES_SAMPLER: parentbased_always_on
+      OTEL_METRIC_EXPORT_INTERVAL: 15000
+      CHAOS_POLL_INTERVAL_MS: 5000
+      CHAOS_STALE_AFTER_MS: 15000
+      INTERNAL_ADMIN_TOKEN: ${INTERNAL_ADMIN_TOKEN}
+      CHAOS_MODE: compose
+      AWS_MODE: local
+      AWS_REGION: ap-southeast-1
+      BOARDING_PASS_LAMBDA_NAME: straits-air-boarding-pass
+      CHAOS_PIN: ${CHAOS_PIN}
+      CHAOS_STATE_FILE: /data/chaos-state.json
+      MONKEY_DOCKER_KILL: ${MONKEY_DOCKER_KILL:-false}
+      DOCKER_SOCKET_PATH: /var/run/docker.sock
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-straits-air}
+      MONKEY_TICK_SECONDS: 30
+      K8S_ALLOWED_NAMESPACES: web,core,ai,data
+      BOOKING_SVC_URL: http://booking-svc:8081
+      LOYALTY_SVC_URL: http://loyalty-svc:8082
+      CHECKIN_SVC_URL: http://checkin-svc:8083
+      ASSISTANT_SVC_URL: http://assistant-svc:8084
+      LEGACY_FARES_URL: http://legacy-fares:8085
+      NOTIFY_WORKER_URL: http://notify-worker:8086
+      MOCK_LLM_URL: http://mock-llm:8087
+      BOARDING_PASS_RUNNER_URL: http://boarding-pass-runner:8088
+      LITELLM_URL: http://litellm:4000
+      GATEWAY_URL: http://gateway:8000
+      WEB_URL: http://web:8080
+      OBS_TRACE_URL_TEMPLATE: ${OBS_TRACE_URL_TEMPLATE}
+      OBS_LOGS_URL_TEMPLATE: ${OBS_LOGS_URL_TEMPLATE}
+      OBS_SERVICE_MAP_URL: ${OBS_SERVICE_MAP_URL}
+      OBS_INFRA_URL: ${OBS_INFRA_URL}
+      OBS_RUM_URL: ${OBS_RUM_URL}
+      OBS_AI_URL: ${OBS_AI_URL}
+    depends_on:
+      otel-agent:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:'+process.env.PORT+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  legacy-fares:
+    image: straits-air/legacy-fares:dev
+    build:
+      context: services/legacy-fares
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    labels:
+      straits.air/service: legacy-fares
+      straits.air/namespace: core
+    environment:
+      PORT: 8085
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-non-prod}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_TRACES_SAMPLER: parentbased_always_on
+      OTEL_METRIC_EXPORT_INTERVAL: 15000
+      CHAOS_CONTROL_URL: http://chaos-control:8090
+      CHAOS_POLL_INTERVAL_MS: 5000
+      CHAOS_STALE_AFTER_MS: 15000
+      INTERNAL_ADMIN_TOKEN: ${INTERNAL_ADMIN_TOKEN}
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: fares
+      MYSQL_USER: fares
+      MYSQL_PASSWORD: ${FARES_DB_PASSWORD}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      otel-agent:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:$${PORT}/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  booking-svc:
+    image: straits-air/booking-svc:dev
+    build:
+      context: services/booking-svc
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    labels:
+      straits.air/service: booking-svc
+      straits.air/namespace: core
+    environment:
+      PORT: 8081
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-non-prod}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_TRACES_SAMPLER: parentbased_always_on
+      OTEL_METRIC_EXPORT_INTERVAL: 15000
+      CHAOS_CONTROL_URL: http://chaos-control:8090
+      CHAOS_POLL_INTERVAL_MS: 5000
+      CHAOS_STALE_AFTER_MS: 15000
+      INTERNAL_ADMIN_TOKEN: ${INTERNAL_ADMIN_TOKEN}
+      MSSQL_HOST: mssql
+      MSSQL_PORT: 1433
+      MSSQL_DATABASE: straits_booking
+      MSSQL_USER: sa
+      MSSQL_PASSWORD: ${MSSQL_SA_PASSWORD}
+      LEGACY_FARES_URL: http://legacy-fares:8085
+      LOYALTY_SVC_URL: http://loyalty-svc:8082
+      BASELINE_VERSION: 1.4.2
+      CHAOS_RESTART_ON_VERSION_CHANGE: "true"
+    depends_on:
+      mssql:
+        condition: service_healthy
+      otel-agent:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:$${PORT}/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 50s
+
+  loyalty-svc:
+    image: straits-air/loyalty-svc:dev
+    build:
+      context: services/loyalty-svc
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    mem_limit: 256m
+    labels:
+      straits.air/service: loyalty-svc
+      straits.air/namespace: core
+    environment:
+      PORT: 8082
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-non-prod}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_TRACES_SAMPLER: parentbased_always_on
+      OTEL_METRIC_EXPORT_INTERVAL: 15000
+      CHAOS_CONTROL_URL: http://chaos-control:8090
+      CHAOS_POLL_INTERVAL_MS: 5000
+      CHAOS_STALE_AFTER_MS: 15000
+      INTERNAL_ADMIN_TOKEN: ${INTERNAL_ADMIN_TOKEN}
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: straits_loyalty
+      MYSQL_USER: loyalty
+      MYSQL_PASSWORD: ${LOYALTY_DB_PASSWORD}
+      BOOKING_SVC_URL: http://booking-svc:8081
+      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET}
+      AUTH_TOKEN_TTL_SECONDS: 3600
+    depends_on:
+      mysql:
+        condition: service_healthy
+      otel-agent:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:'+process.env.PORT+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  checkin-svc:
+    image: straits-air/checkin-svc:dev
+    build:
+      context: services
+      dockerfile: checkin-svc/Dockerfile
+    restart: unless-stopped
+    labels:
+      straits.air/service: checkin-svc
+      straits.air/namespace: core
+    environment:
+      PORT: 8083
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-non-prod}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_TRACES_SAMPLER: parentbased_always_on
+      OTEL_METRIC_EXPORT_INTERVAL: 15000
+      CHAOS_CONTROL_URL: http://chaos-control:8090
+      CHAOS_POLL_INTERVAL_MS: 5000
+      CHAOS_STALE_AFTER_MS: 15000
+      INTERNAL_ADMIN_TOKEN: ${INTERNAL_ADMIN_TOKEN}
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      KAFKA_TOPIC_CHECKIN_COMPLETED: checkin.completed
+      BOOKING_SVC_URL: http://booking-svc:8081
+      AWS_REGION: ap-southeast-1
+      AWS_ENDPOINT_URL: http://aws-local:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      BOARDING_PASS_TABLE: straits-air-boarding-passes
+      KIOSK_SESSIONS_TABLE: straits-air-kiosk-sessions
+    depends_on:
+      redpanda-init:
+        condition: service_completed_successfully
+      aws-init:
+        condition: service_completed_successfully
+      otel-agent:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os,urllib.request;urllib.request.urlopen('http://localhost:'+os.environ['PORT']+'/healthz',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  notify-worker:
+    image: straits-air/notify-worker:dev
+    build:
+      context: services
+      dockerfile: notify-worker/Dockerfile
+    restart: unless-stopped
+    labels:
+      straits.air/service: notify-worker
+      straits.air/namespace: core
+    environment:
+      PORT: 8086
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-non-prod}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_TRACES_SAMPLER: parentbased_always_on
+      OTEL_METRIC_EXPORT_INTERVAL: 15000
+      CHAOS_CONTROL_URL: http://chaos-control:8090
+      CHAOS_POLL_INTERVAL_MS: 5000
+      CHAOS_STALE_AFTER_MS: 15000
+      INTERNAL_ADMIN_TOKEN: ${INTERNAL_ADMIN_TOKEN}
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      KAFKA_TOPIC_CHECKIN_COMPLETED: checkin.completed
+      KAFKA_TOPIC_CHECKIN_DLQ: checkin.completed.dlq
+      KAFKA_CONSUMER_GROUP: notify-worker
+      SNS_TOPIC_NAME: straits-air-checkin-events
+      AWS_REGION: ap-southeast-1
+      AWS_ENDPOINT_URL: http://aws-local:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+    depends_on:
+      redpanda-init:
+        condition: service_completed_successfully
+      aws-init:
+        condition: service_completed_successfully
+      otel-agent:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os,urllib.request;urllib.request.urlopen('http://localhost:'+os.environ['PORT']+'/healthz',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  boarding-pass-runner:
+    image: straits-air/boarding-pass-runner:dev
+    build:
+      context: services
+      dockerfile: boarding-pass-lambda/Dockerfile
+    restart: unless-stopped
+    labels:
+      straits.air/service: boarding-pass-lambda
+      straits.air/namespace: core
+    environment:
+      PORT: 8088
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-non-prod}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_TRACES_SAMPLER: parentbased_always_on
+      OTEL_METRIC_EXPORT_INTERVAL: 15000
+      CHAOS_CONTROL_URL: http://chaos-control:8090
+      CHAOS_POLL_INTERVAL_MS: 5000
+      CHAOS_STALE_AFTER_MS: 15000
+      INTERNAL_ADMIN_TOKEN: ${INTERNAL_ADMIN_TOKEN}
+      BOARDING_PASS_QUEUE_NAME: straits-air-boarding-pass
+      BOARDING_PASS_TABLE: straits-air-boarding-passes
+      KIOSK_SESSIONS_TABLE: straits-air-kiosk-sessions
+      LAMBDA_FUNCTION_NAME: straits-air-boarding-pass
+      OTEL_RESOURCE_ATTRIBUTES: service.version=1.0.3,deployment.environment=${DEPLOYMENT_ENVIRONMENT:-non-prod},team=airport-ops,business.unit=customer-services,service.namespace=straits-air
+      AWS_REGION: ap-southeast-1
+      AWS_ENDPOINT_URL: http://aws-local:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+    depends_on:
+      aws-init:
+        condition: service_completed_successfully
+      otel-agent:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os,urllib.request;urllib.request.urlopen('http://localhost:'+os.environ['PORT']+'/healthz',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  mock-llm:
+    image: straits-air/mock-llm:dev
+    build:
+      context: services
+      dockerfile: mock-llm/Dockerfile
+    restart: unless-stopped
+    labels:
+      straits.air/service: mock-llm
+      straits.air/namespace: ai
+    environment:
+      PORT: 8087
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-non-prod}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_TRACES_SAMPLER: parentbased_always_on
+      OTEL_METRIC_EXPORT_INTERVAL: 15000
+      CHAOS_CONTROL_URL: http://chaos-control:8090
+      CHAOS_POLL_INTERVAL_MS: 5000
+      CHAOS_STALE_AFTER_MS: 15000
+      INTERNAL_ADMIN_TOKEN: ${INTERNAL_ADMIN_TOKEN}
+    depends_on:
+      otel-agent:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os,urllib.request;urllib.request.urlopen('http://localhost:'+os.environ['PORT']+'/healthz',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  litellm:
+    image: straits-air/litellm:dev
+    build:
+      context: services/litellm
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    labels:
+      straits.air/service: litellm
+      straits.air/namespace: ai
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      MOCK_LLM_API_BASE: http://mock-llm:8087/v1
+      AWS_REGION_NAME: ap-southeast-1
+      OTEL_EXPORTER: otlp_http
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4318
+      OTEL_ENDPOINT: http://otel-agent:4318/v1/traces
+      OTEL_SERVICE_NAME: litellm
+      OTEL_RESOURCE_ATTRIBUTES: service.version=1.108.35-lts,deployment.environment=${DEPLOYMENT_ENVIRONMENT:-non-prod},team=ai-platform,business.unit=technology,service.namespace=straits-air
+    depends_on:
+      mock-llm:
+        condition: service_started
+      otel-agent:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:4000/health/liveliness',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  assistant-svc:
+    image: straits-air/assistant-svc:dev
+    build:
+      context: services
+      dockerfile: assistant-svc/Dockerfile
+    restart: unless-stopped
+    labels:
+      straits.air/service: assistant-svc
+      straits.air/namespace: ai
+    environment:
+      PORT: 8084
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-non-prod}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_TRACES_SAMPLER: parentbased_always_on
+      OTEL_METRIC_EXPORT_INTERVAL: 15000
+      CHAOS_CONTROL_URL: http://chaos-control:8090
+      CHAOS_POLL_INTERVAL_MS: 5000
+      CHAOS_STALE_AFTER_MS: 15000
+      INTERNAL_ADMIN_TOKEN: ${INTERNAL_ADMIN_TOKEN}
+      BOOKING_SVC_URL: http://booking-svc:8081
+      LOYALTY_SVC_URL: http://loyalty-svc:8082
+      LLM_BASE_URL: http://litellm:4000/v1
+      LLM_API_KEY: ${LITELLM_MASTER_KEY}
+      LLM_MODEL: ${LLM_MODEL:-straits-mock}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      LLM_TIMEOUT_MS: 15000
+      LLM_MAX_TOKENS: 512
+      LLM_PRICE_INPUT_PER_1K: "0.00025"
+      LLM_PRICE_OUTPUT_PER_1K: "0.00125"
+      EVAL_SAMPLE_RATE: "0.2"
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: "true"
+    depends_on:
+      litellm:
+        condition: service_started
+      otel-agent:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os,urllib.request;urllib.request.urlopen('http://localhost:'+os.environ['PORT']+'/healthz',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  gateway:
+    image: straits-air/gateway:dev
+    build:
+      context: services/gateway
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    labels:
+      straits.air/service: gateway
+      straits.air/namespace: web
+    environment:
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-non-prod}
+      CHAOS_CONTROL_URL: http://chaos-control:8090
+      OTEL_TRACES_ENDPOINT: http://otel-agent:4318/v1/traces
+      UPSTREAM_BOOKING_URL: http://booking-svc:8081
+      UPSTREAM_FARES_URL: http://legacy-fares:8085
+      UPSTREAM_LOYALTY_URL: http://loyalty-svc:8082
+      UPSTREAM_CHECKIN_URL: http://checkin-svc:8083
+      UPSTREAM_ASSISTANT_URL: http://assistant-svc:8084
+      UPSTREAM_CHAOS_URL: http://chaos-control:8090
+    depends_on:
+      chaos-control:
+        condition: service_started
+      booking-svc:
+        condition: service_started
+      legacy-fares:
+        condition: service_started
+      loyalty-svc:
+        condition: service_started
+      checkin-svc:
+        condition: service_started
+      assistant-svc:
+        condition: service_started
+      otel-agent:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "kong health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  web:
+    image: straits-air/web:dev
+    build:
+      context: apps/web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    labels:
+      straits.air/service: web
+      straits.air/namespace: web
+    environment:
+      API_BASE_URL: /api
+      OTLP_TRACES_URL: /otlp/v1/traces
+      GATEWAY_UPSTREAM: http://gateway:8000
+      OTLP_UPSTREAM: http://otel-agent:4318
+      SPLUNK_RUM_REALM: ${SPLUNK_RUM_REALM}
+      SPLUNK_RUM_TOKEN: ${SPLUNK_RUM_TOKEN}
+      SPLUNK_RUM_APP_NAME: straits-air-web
+      CHAOS_LAB_ENABLED: "true"
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-non-prod}
+      SERVICE_VERSION: "1.0.0"
+    depends_on:
+      gateway:
+        condition: service_started
+      otel-agent:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  seed:
+    image: straits-air/seed:dev
+    build:
+      context: seed
+      dockerfile: Dockerfile
+    restart: "no"
+    command: ["run"]
+    environment:
+      BOOKING_SVC_URL: http://booking-svc:8081
+      LOYALTY_SVC_URL: http://loyalty-svc:8082
+      LEGACY_FARES_URL: http://legacy-fares:8085
+      INTERNAL_ADMIN_TOKEN: ${INTERNAL_ADMIN_TOKEN}
+      AWS_REGION: ap-southeast-1
+      AWS_ENDPOINT_URL: http://aws-local:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      KIOSK_SESSIONS_TABLE: straits-air-kiosk-sessions
+      BOARDING_PASS_TABLE: straits-air-boarding-passes
+      SNS_TOPIC_NAME: straits-air-checkin-events
+      BOARDING_PASS_QUEUE_NAME: straits-air-boarding-pass
+      DEMO_MEMBER_PASSWORD: ${DEMO_MEMBER_PASSWORD}
+    depends_on:
+      booking-svc:
+        condition: service_healthy
+      loyalty-svc:
+        condition: service_healthy
+      legacy-fares:
+        condition: service_healthy
+      aws-init:
+        condition: service_completed_successfully
+
+  k6:
+    image: grafana/k6:1.8.3
+    profiles: ["loadgen"]
+    working_dir: /scripts
+    volumes:
+      - ./loadgen/k6:/scripts:ro
+    command: ["run", "/scripts/journeys.js"]
+    environment:
+      BASE_URL: http://web:8080
+      DEMO_MEMBER_PASSWORD: ${DEMO_MEMBER_PASSWORD}
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  mssql-data:
+  mysql-data:
+  redpanda-data:
+  chaos-data:

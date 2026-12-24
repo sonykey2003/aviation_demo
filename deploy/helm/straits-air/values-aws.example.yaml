@@ -1,0 +1,23 @@
+global:
+  createNamespaces: false
+  imageRegistry: "<account-id>.dkr.ecr.ap-southeast-1.amazonaws.com/straits-air"
+  imageTag: latest
+  imagePullSecret: ecr-pull
+  deploymentEnvironment: non-prod
+  awsMode: aws
+
+legacyFares:
+  vmIp: 10.60.2.20
+
+aws:
+  snsTopicArn: arn:aws:sns:ap-southeast-1:123456789012:straits-air-checkin-events
+  boardingPassTable: straits-air-boarding-passes
+  kioskSessionsTable: straits-air-kiosk-sessions
+  lambdaName: straits-air-boarding-pass
+
+llm:
+  model: straits-bedrock
+  provider: aws.bedrock
+
+observability:
+  gatewayMode: splunk

@@ -1,0 +1,62 @@
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+        cors:
+          allowed_origins: ["http://*", "https://*"]
+  hostmetrics:
+    collection_interval: 30s
+    scrapers:
+      cpu:
+      memory:
+      load:
+      filesystem:
+      network:
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+  filter/health:
+    error_mode: ignore
+    traces:
+      span:
+        - attributes["url.path"] == "/healthz"
+        - attributes["url.path"] == "/health/liveliness"
+        - attributes["http.route"] == "/healthz"
+        - attributes["http.target"] == "/healthz"
+        - attributes["http.target"] == "/health/liveliness"
+  resourcedetection:
+    detectors: [env, system]
+    timeout: 2s
+  batch:
+    send_batch_size: 1024
+    timeout: 5s
+
+exporters:
+  otlp_http:
+    endpoint: http://otel-gateway:4318
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/health, resourcedetection, batch]
+      exporters: [otlp_http]
+    metrics:
+      receivers: [otlp, hostmetrics]
+      processors: [memory_limiter, resourcedetection, batch]
+      exporters: [otlp_http]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, batch]
+      exporters: [otlp_http]

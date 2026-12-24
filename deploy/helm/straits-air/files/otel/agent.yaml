@@ -1,0 +1,83 @@
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+        cors:
+          allowed_origins: ["http://*", "https://*"]
+  hostmetrics:
+    collection_interval: 30s
+    scrapers:
+      cpu:
+      memory:
+      load:
+      filesystem:
+      network:
+  kubeletstats:
+    auth_type: serviceAccount
+    endpoint: https://${env:K8S_NODE_NAME}:10250
+    insecure_skip_verify: true
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+  filter/health:
+    error_mode: ignore
+    traces:
+      span:
+        - attributes["url.path"] == "/healthz"
+        - attributes["url.path"] == "/health/liveliness"
+        - attributes["http.route"] == "/healthz"
+  k8s_attributes:
+    auth_type: serviceAccount
+    passthrough: false
+    pod_association:
+      - sources:
+          - from: connection
+    extract:
+      metadata:
+        - k8s.namespace.name
+        - k8s.pod.name
+        - k8s.node.name
+        - k8s.deployment.name
+      labels:
+        - tag_name: app.kubernetes.io/name
+          key: app.kubernetes.io/name
+          from: pod
+        - tag_name: app.kubernetes.io/part-of
+          key: app.kubernetes.io/part-of
+          from: pod
+  resourcedetection:
+    detectors: [env, system]
+    timeout: 2s
+  batch:
+    send_batch_size: 1024
+    timeout: 5s
+
+exporters:
+  otlp_http:
+    endpoint: http://otel-gateway.observability.svc.cluster.local:4318
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/health, k8s_attributes, resourcedetection, batch]
+      exporters: [otlp_http]
+    metrics:
+      receivers: [otlp, hostmetrics, kubeletstats]
+      processors: [memory_limiter, k8s_attributes, resourcedetection, batch]
+      exporters: [otlp_http]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, k8s_attributes, resourcedetection, batch]
+      exporters: [otlp_http]

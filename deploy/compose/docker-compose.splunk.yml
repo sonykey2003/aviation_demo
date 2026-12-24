@@ -1,0 +1,5 @@
+services:
+  otel-gateway:
+    environment:
+      OTEL_GATEWAY_CONFIG: gateway-compose.yaml
+    command: ["--config=/etc/otel/gateway-compose.yaml"]

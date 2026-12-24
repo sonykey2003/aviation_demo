@@ -1,0 +1,363 @@
+{{- $registry := .Values.global.imageRegistry -}}
+{{- $tag := .Values.global.imageTag -}}
+{{- $deployEnv := .Values.global.deploymentEnvironment -}}
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: web
+  labels:
+    {{- include "straits-air.podLabels" (dict "name" "web" "component" "frontend" "version" .Values.services.web.version) | nindent 4 }}
+spec:
+  replicas: {{ .Values.services.web.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: web
+  template:
+    metadata:
+      labels:
+        {{- include "straits-air.podLabels" (dict "name" "web" "component" "frontend" "version" .Values.services.web.version) | nindent 8 }}
+    spec:
+      {{- if .Values.global.imagePullSecret }}
+      imagePullSecrets:
+        - name: {{ .Values.global.imagePullSecret }}
+      {{- end }}
+      containers:
+        - name: web
+          image: {{ include "straits-air.image" (dict "registry" $registry "name" "web" "tag" $tag) }}
+          ports:
+            - containerPort: 8080
+          env:
+            - name: API_BASE_URL
+              value: /api
+            - name: OTLP_TRACES_URL
+              value: /otlp/v1/traces
+            - name: GATEWAY_UPSTREAM
+              value: http://gateway.web.svc.cluster.local:8000
+            - name: OTLP_UPSTREAM
+              value: http://otel-gateway.observability.svc.cluster.local:4318
+            - name: SPLUNK_RUM_REALM
+              value: {{ .Values.observability.rumRealm | quote }}
+            - name: CHAOS_LAB_ENABLED
+              value: "true"
+            - name: DEPLOYMENT_ENVIRONMENT
+              value: {{ $deployEnv | quote }}
+            - name: SPLUNK_RUM_APP_NAME
+              value: straits-air-web
+            - name: SPLUNK_RUM_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: straits-air-secrets
+                  key: SPLUNK_RUM_TOKEN
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          resources:
+{{ toYaml .Values.services.web.resources | indent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: web
+spec:
+  selector:
+    app.kubernetes.io/name: web
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: web
+  labels:
+    {{- include "straits-air.podLabels" (dict "name" "gateway" "component" "gateway" "version" .Values.services.gateway.version) | nindent 4 }}
+spec:
+  replicas: {{ .Values.services.gateway.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway
+  template:
+    metadata:
+      labels:
+        {{- include "straits-air.podLabels" (dict "name" "gateway" "component" "gateway" "version" .Values.services.gateway.version) | nindent 8 }}
+    spec:
+      {{- if .Values.global.imagePullSecret }}
+      imagePullSecrets:
+        - name: {{ .Values.global.imagePullSecret }}
+      {{- end }}
+      containers:
+        - name: gateway
+          image: {{ include "straits-air.image" (dict "registry" $registry "name" "gateway" "tag" $tag) }}
+          ports:
+            - containerPort: 8000
+            - containerPort: 8100
+          env:
+            - name: UPSTREAM_BOOKING_URL
+              value: http://booking-svc.core.svc.cluster.local:8081
+            - name: UPSTREAM_FARES_URL
+              value: http://legacy-fares.core.svc.cluster.local:8085
+            - name: UPSTREAM_LOYALTY_URL
+              value: http://loyalty-svc.core.svc.cluster.local:8082
+            - name: UPSTREAM_CHECKIN_URL
+              value: http://checkin-svc.core.svc.cluster.local:8083
+            - name: UPSTREAM_ASSISTANT_URL
+              value: http://assistant-svc.ai.svc.cluster.local:8084
+            - name: UPSTREAM_CHAOS_URL
+              value: http://chaos-control.core.svc.cluster.local:8090
+            - name: CHAOS_CONTROL_URL
+              value: http://chaos-control.core.svc.cluster.local:8090
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: OTEL_TRACES_ENDPOINT
+              value: http://$(HOST_IP):4318/v1/traces
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: http/protobuf
+            - name: OTEL_TRACES_EXPORTER
+              value: otlp
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_LOGS_EXPORTER
+              value: otlp
+            - name: OTEL_PROPAGATORS
+              value: tracecontext,baggage
+            - name: OTEL_TRACES_SAMPLER
+              value: parentbased_always_on
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "15000"
+            - name: DEPLOYMENT_ENVIRONMENT
+              value: {{ $deployEnv | quote }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+          resources:
+{{ toYaml .Values.services.gateway.resources | indent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: web
+spec:
+  selector:
+    app.kubernetes.io/name: gateway
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chaos-control
+  namespace: core
+  labels:
+    {{- include "straits-air.podLabels" (dict "name" "chaos-control" "component" "ops" "version" (index .Values.services "chaos-control").version) | nindent 4 }}
+spec:
+  replicas: {{ (index .Values.services "chaos-control").replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: chaos-control
+  template:
+    metadata:
+      labels:
+        {{- include "straits-air.podLabels" (dict "name" "chaos-control" "component" "ops" "version" (index .Values.services "chaos-control").version) | nindent 8 }}
+    spec:
+      serviceAccountName: chaos-control
+      {{- if .Values.global.imagePullSecret }}
+      imagePullSecrets:
+        - name: {{ .Values.global.imagePullSecret }}
+      {{- end }}
+      containers:
+        - name: chaos-control
+          image: {{ include "straits-air.image" (dict "registry" $registry "name" "chaos-control" "tag" $tag) }}
+          ports:
+            - containerPort: 8090
+          env:
+            - name: PORT
+              value: "8090"
+            - name: DEPLOYMENT_ENVIRONMENT
+              value: {{ $deployEnv | quote }}
+            - name: CHAOS_MODE
+              value: k8s
+            - name: AWS_MODE
+              value: {{ .Values.global.awsMode | quote }}
+            - name: CHAOS_PIN
+              valueFrom:
+                secretKeyRef:
+                  name: straits-air-secrets
+                  key: CHAOS_PIN
+            - name: INTERNAL_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: straits-air-secrets
+                  key: INTERNAL_ADMIN_TOKEN
+            - name: CHAOS_STATE_FILE
+              value: /data/chaos-state.json
+            - name: BOOKING_SVC_URL
+              value: http://booking-svc.core.svc.cluster.local:8081
+            - name: LOYALTY_SVC_URL
+              value: http://loyalty-svc.core.svc.cluster.local:8082
+            - name: CHECKIN_SVC_URL
+              value: http://checkin-svc.core.svc.cluster.local:8083
+            - name: ASSISTANT_SVC_URL
+              value: http://assistant-svc.ai.svc.cluster.local:8084
+            - name: LEGACY_FARES_URL
+              value: http://legacy-fares.core.svc.cluster.local:8085
+            - name: NOTIFY_WORKER_URL
+              value: http://notify-worker.core.svc.cluster.local:8086
+            - name: MOCK_LLM_URL
+              value: http://mock-llm.ai.svc.cluster.local:8087
+            - name: LITELLM_URL
+              value: http://litellm.ai.svc.cluster.local:4000
+            - name: GATEWAY_URL
+              value: http://gateway.web.svc.cluster.local:8000
+            - name: WEB_URL
+              value: http://web.web.svc.cluster.local:8080
+            - name: BOARDING_PASS_LAMBDA_NAME
+              value: {{ .Values.aws.lambdaName | quote }}
+            - name: OBS_TRACE_URL_TEMPLATE
+              value: {{ .Values.observability.traceUrlTemplate | quote }}
+            - name: OBS_LOGS_URL_TEMPLATE
+              value: {{ .Values.observability.logsUrlTemplate | quote }}
+            - name: OBS_SERVICE_MAP_URL
+              value: {{ .Values.observability.serviceMapUrl | quote }}
+            - name: OBS_INFRA_URL
+              value: {{ .Values.observability.infraUrl | quote }}
+            - name: OBS_RUM_URL
+              value: {{ .Values.observability.rumUrl | quote }}
+            - name: OBS_AI_URL
+              value: {{ .Values.observability.aiUrl | quote }}
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://$(HOST_IP):4318
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: http/protobuf
+            - name: OTEL_TRACES_EXPORTER
+              value: otlp
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_LOGS_EXPORTER
+              value: otlp
+            - name: OTEL_PROPAGATORS
+              value: tracecontext,baggage
+            - name: OTEL_TRACES_SAMPLER
+              value: parentbased_always_on
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "15000"
+          volumeMounts:
+            - name: chaos-data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8090
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8090
+          resources:
+{{ toYaml ((index .Values.services "chaos-control").resources) | indent 12 }}
+      volumes:
+        - name: chaos-data
+          persistentVolumeClaim:
+            claimName: chaos-control-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chaos-control
+  namespace: core
+spec:
+  selector:
+    app.kubernetes.io/name: chaos-control
+  ports:
+    - name: http
+      port: 8090
+      targetPort: 8090
+      nodePort: 30090
+  type: NodePort
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: chaos-control-data
+  namespace: core
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.datastores.chaosStatePvc }}
+---
+{{ range $svc := list "booking-svc" "loyalty-svc" "checkin-svc" "notify-worker" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc }}
+  namespace: core
+spec:
+  selector:
+    app.kubernetes.io/name: {{ $svc }}
+  ports:
+    - name: http
+      port: {{ if eq $svc "booking-svc" }}8081{{ else if eq $svc "loyalty-svc" }}8082{{ else if eq $svc "checkin-svc" }}8083{{ else }}8086{{ end }}
+      targetPort: {{ if eq $svc "booking-svc" }}8081{{ else if eq $svc "loyalty-svc" }}8082{{ else if eq $svc "checkin-svc" }}8083{{ else }}8086{{ end }}
+---
+{{ end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: assistant-svc
+  namespace: ai
+spec:
+  selector:
+    app.kubernetes.io/name: assistant-svc
+  ports:
+    - name: http
+      port: 8084
+      targetPort: 8084
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm
+  namespace: ai
+spec:
+  selector:
+    app.kubernetes.io/name: litellm
+  ports:
+    - name: http
+      port: 4000
+      targetPort: 4000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-llm
+  namespace: ai
+spec:
+  selector:
+    app.kubernetes.io/name: mock-llm
+  ports:
+    - name: http
+      port: 8087
+      targetPort: 8087

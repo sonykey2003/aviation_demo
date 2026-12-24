@@ -1,0 +1,94 @@
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+  kafkametrics:
+    brokers: ["redpanda:9092"]
+    collection_interval: 30s
+    scrapers:
+      - brokers
+      - topics
+      - consumers
+  mysql:
+    endpoint: mysql:3306
+    username: root
+    password: ${env:MYSQL_ROOT_PASSWORD}
+    collection_interval: 30s
+  sqlserver:
+    server: mssql
+    port: 1433
+    username: sa
+    password: ${env:MSSQL_SA_PASSWORD}
+    collection_interval: 30s
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 768
+    spike_limit_mib: 128
+  transform/normalize:
+    error_mode: ignore
+    trace_statements:
+      - context: resource
+        statements:
+          - set(attributes["deployment.environment"], attributes["deployment.environment.name"]) where attributes["deployment.environment"] == nil and attributes["deployment.environment.name"] != nil
+          - set(attributes["deployment.environment"], ConvertCase(attributes["deployment.environment"], "lower")) where attributes["deployment.environment"] != nil
+    log_statements:
+      - context: resource
+        statements:
+          - set(attributes["deployment.environment"], attributes["deployment.environment.name"]) where attributes["deployment.environment"] == nil and attributes["deployment.environment.name"] != nil
+          - set(attributes["deployment.environment"], ConvertCase(attributes["deployment.environment"], "lower")) where attributes["deployment.environment"] != nil
+  transform/mask:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - replace_pattern(attributes["member.id"], "^SM\\d{4}(\\d{4})$$", "SM****$$1") where attributes["member.id"] != nil
+          - set(attributes["member.email"], "***@***") where attributes["member.email"] != nil
+          - set(attributes["enduser.email"], "***@***") where attributes["enduser.email"] != nil
+    log_statements:
+      - context: log
+        statements:
+          - replace_pattern(attributes["member.id"], "^SM\\d{4}(\\d{4})$$", "SM****$$1") where attributes["member.id"] != nil
+          - set(attributes["member.email"], "***@***") where attributes["member.email"] != nil
+          - set(attributes["enduser.email"], "***@***") where attributes["enduser.email"] != nil
+  redaction:
+    allow_all_keys: true
+    blocked_values:
+      - "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}"
+      - "\\b(?:\\d[ -]?){13,16}\\b"
+    summary: info
+  batch:
+    send_batch_size: 1024
+    timeout: 5s
+
+exporters:
+  debug:
+    verbosity: basic
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces/apm:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/normalize, transform/mask, redaction, batch]
+      exporters: [debug]
+    traces/ai:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/normalize, transform/mask, redaction, batch]
+      exporters: [debug]
+    metrics:
+      receivers: [otlp, kafkametrics, mysql, sqlserver]
+      processors: [memory_limiter, batch]
+      exporters: [debug]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/normalize, transform/mask, batch]
+      exporters: [debug]

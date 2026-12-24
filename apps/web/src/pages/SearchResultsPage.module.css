@@ -1,0 +1,161 @@
+.page {
+  padding: var(--space-24) 0 120px;
+  display: grid;
+  gap: var(--space-16);
+}
+
+.stepHeader {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.stepHeader ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+  color: var(--color-text-muted);
+}
+
+.activeStep {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.legLabel {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.dateStrip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+.dateCell,
+.dateActive {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-8);
+  background: var(--color-surface);
+  padding: 8px;
+  text-align: left;
+  display: grid;
+  gap: 4px;
+}
+
+.dateActive {
+  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+.dateCell:disabled {
+  background: #f3f4f6;
+  color: var(--color-text-muted);
+}
+
+.flightList {
+  display: grid;
+  gap: var(--space-16);
+}
+
+.flightCard {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-12);
+  padding: var(--space-12);
+  display: grid;
+  gap: var(--space-12);
+}
+
+.flightHeader {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+.faresRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-12);
+}
+
+.fareCard {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-8);
+  padding: var(--space-12);
+  display: grid;
+  gap: 6px;
+}
+
+.summaryBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  border-radius: var(--radius-12);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-12);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.summaryBar p {
+  margin: 0;
+}
+
+.skeletonGrid {
+  display: grid;
+  gap: var(--space-12);
+}
+
+.skeletonCard {
+  height: 190px;
+  border-radius: var(--radius-12);
+  background: linear-gradient(90deg, #eef2f8, #f8fafc, #eef2f8);
+  animation: pulse 1.4s ease infinite;
+}
+
+@keyframes pulse {
+  0% {
+    opacity: 0.6;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.6;
+  }
+}
+
+@media (max-width: 1200px) {
+  .dateStrip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .flightHeader {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .summaryBar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .dateStrip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .flightHeader,
+  .dateStrip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

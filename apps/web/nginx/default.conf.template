@@ -1,0 +1,43 @@
+server {
+  listen 8080;
+  server_name _;
+  root /usr/share/nginx/html;
+  index index.html;
+
+  add_header X-Content-Type-Options nosniff always;
+  add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+  location /api/ {
+    proxy_pass ${GATEWAY_UPSTREAM};
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 90s;
+  }
+
+  location /otlp/ {
+    client_max_body_size 1m;
+    proxy_pass ${OTLP_UPSTREAM}/;
+  }
+
+  location = /config.js {
+    alias /tmp/straits-runtime/config.js;
+    add_header Cache-Control "no-store";
+    default_type application/javascript;
+  }
+
+  location = /healthz {
+    alias /tmp/straits-runtime/healthz.json;
+    default_type application/json;
+  }
+
+  location /assets/ {
+    expires 1y;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+    try_files $uri =404;
+  }
+
+  location / {
+    try_files $uri /index.html;
+  }
+}

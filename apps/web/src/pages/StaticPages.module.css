@@ -1,0 +1,83 @@
+.page {
+  padding: var(--space-24) 0;
+  display: grid;
+  gap: var(--space-16);
+}
+
+.dealGrid,
+.tileGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-16);
+}
+
+.cardLink {
+  display: grid;
+  gap: var(--space-8);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-12);
+  padding: var(--space-12);
+  color: inherit;
+}
+
+.regionGroups {
+  display: grid;
+  gap: var(--space-24);
+}
+
+.cabinGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-16);
+}
+
+.cabinCard {
+  display: grid;
+  gap: var(--space-8);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-12);
+  padding: var(--space-12);
+}
+
+.cabinCard p {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: var(--space-8);
+}
+
+.table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.table th,
+.table td {
+  border: 1px solid var(--color-border);
+  padding: 8px;
+  text-align: left;
+}
+
+@media (max-width: 1200px) {
+  .dealGrid,
+  .tileGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cabinGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .dealGrid,
+  .tileGrid,
+  .cabinGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,129 @@
+global:
+  createNamespaces: true
+  imageRegistry: straits-air
+  imageTag: dev
+  imagePullSecret: ""
+  deploymentEnvironment: non-prod
+  awsMode: local
+
+legacyFares:
+  vmIp: ""
+
+aws:
+  snsTopicArn: ""
+  boardingPassTable: straits-air-boarding-passes
+  kioskSessionsTable: straits-air-kiosk-sessions
+  lambdaName: straits-air-boarding-pass
+
+llm:
+  model: straits-mock
+  provider: openai
+
+observability:
+  gatewayMode: debug
+  traceUrlTemplate: ""
+  logsUrlTemplate: ""
+  serviceMapUrl: ""
+  infraUrl: ""
+  rumUrl: ""
+  aiUrl: ""
+  aiTraceSamplingPercentage: 5
+  rumRealm: ""
+
+secrets:
+  mssqlSaPassword: change-me
+  mysqlRootPassword: change-me
+  loyaltyDbPassword: change-me
+  faresDbPassword: change-me
+  authTokenSecret: change-me-at-least-32-characters
+  internalAdminToken: change-me
+  chaosPin: "246810"
+  demoMemberPassword: Straits2026!
+  litellmMasterKey: sk-change-me
+  splunkAccessToken: ""
+  splunkRealm: ""
+  splunkHecUrl: ""
+  splunkHecToken: ""
+  agentObsApiKey: ""
+  agentObsOtlpTracesEndpoint: ""
+  splunkRumToken: ""
+
+services:
+  web:
+    replicas: 1
+    version: 1.0.0
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+  gateway:
+    replicas: 1
+    version: 3.9.5-straits.1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+  booking-svc:
+    replicas: 1
+    version: 1.4.2
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { cpu: 1000m, memory: 768Mi }
+  loyalty-svc:
+    replicas: 1
+    version: 2.3.0
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+  checkin-svc:
+    replicas: 1
+    version: 1.8.1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+  notify-worker:
+    replicas: 1
+    version: 1.2.0
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+  chaos-control:
+    replicas: 1
+    version: 1.0.0
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+  assistant-svc:
+    replicas: 1
+    version: 0.9.0
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+  litellm:
+    replicas: 1
+    version: 1.108.35-lts
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { cpu: 1000m, memory: 1Gi }
+  mock-llm:
+    replicas: 1
+    version: 0.1.0
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+
+datastores:
+  mssql:
+    storage: 10Gi
+    resources:
+      requests: { cpu: 500m, memory: 2Gi }
+      limits: { cpu: 2000m, memory: 3Gi }
+  mysql:
+    storage: 5Gi
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { cpu: 1000m, memory: 1Gi }
+  redpanda:
+    storage: 5Gi
+    resources:
+      requests: { cpu: 250m, memory: 1Gi }
+      limits: { cpu: 1000m, memory: 1536Mi }
+  chaosStatePvc: 1Gi

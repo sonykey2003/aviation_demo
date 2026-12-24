@@ -1,0 +1,106 @@
+.page {
+  padding: var(--space-24) 0;
+  display: grid;
+  gap: var(--space-16);
+}
+
+.modeButtons {
+  display: flex;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+
+.dateChips {
+  display: flex;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+
+.dateChip,
+.dateActive {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  padding: 6px 12px;
+}
+
+.dateActive {
+  border-color: var(--color-accent);
+  background: rgba(201, 162, 39, 0.12);
+}
+
+.searchRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+.resultGrid {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.resultCard {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-8);
+  padding: 12px;
+}
+
+.resultCard p {
+  margin: 0;
+}
+
+.resultHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.badgeOnTime,
+.badgeDelayed,
+.badgeBoarding,
+.badgeDeparted,
+.badgeLanded,
+.badgeCancelled {
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+  font-size: var(--size-12);
+  color: #fff;
+}
+
+.badgeOnTime {
+  background: var(--color-success);
+}
+
+.badgeDelayed {
+  background: var(--color-warning);
+}
+
+.badgeBoarding {
+  background: var(--color-info);
+}
+
+.badgeDeparted {
+  background: var(--color-primary);
+}
+
+.badgeLanded {
+  background: #64748b;
+}
+
+.badgeCancelled {
+  background: var(--color-danger);
+}
+
+@media (max-width: 960px) {
+  .searchRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .searchRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

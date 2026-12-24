@@ -1,0 +1,60 @@
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+      http:
+        endpoint: 127.0.0.1:4318
+  hostmetrics:
+    collection_interval: 30s
+    scrapers:
+      cpu:
+      memory:
+      load:
+      disk:
+      filesystem:
+      network:
+      paging:
+      process:
+        mute_process_name_error: true
+        mute_process_exe_error: true
+        mute_process_io_error: true
+  journald:
+    units: ["legacy-fares.service"]
+
+processors:
+  resourcedetection:
+    detectors: [system, ec2]
+    timeout: 2s
+  resource:
+    attributes:
+      - key: deployment.environment
+        from_attribute: deployment.environment.name
+        action: upsert
+  batch:
+    send_batch_size: 1024
+    timeout: 5s
+
+exporters:
+  otlp_http:
+    endpoint: ${env:K3S_OTLP_ENDPOINT}
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [resourcedetection, resource, batch]
+      exporters: [otlp_http]
+    metrics:
+      receivers: [otlp, hostmetrics]
+      processors: [resourcedetection, resource, batch]
+      exporters: [otlp_http]
+    logs:
+      receivers: [otlp, journald]
+      processors: [resourcedetection, resource, batch]
+      exporters: [otlp_http]
